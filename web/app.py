@@ -1,0 +1,110 @@
+from flask import Flask, jsonify
+import mysql.connector
+from mysql.connector import pooling
+import os
+import time
+import logging
+
+app = Flask(__name__)
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Connection pool for better performance
+db_config = {
+    'host': os.getenv('DB_HOST', 'db'),
+    'user': os.getenv('DB_USER', 'appuser'),
+    'password': os.getenv('DB_PASSWORD', 'apppass'),
+    'database': os.getenv('DB_NAME', 'appdb'),
+    'pool_name': 'mypool',
+    'pool_size': 5
+}
+
+connection_pool = None
+ 
+def init_db_pool():
+    global connection_pool
+    max_retries = 5
+    for i in range(max_retries):
+        try:
+            connection_pool = pooling.MySQLConnectionPool(**db_config)
+            logger.info('Database connection pool initialized')
+            return True
+        except Exception as e:
+            logger.warning(f'DB connection attempt {i+1}/{max_retries} failed: {e}')
+            time.sleep(5)
+    logger.error('Failed to initialize database pool')
+    return False
+
+
+def ensure_db_pool():
+    if connection_pool:
+        return True
+    logger.info('DB pool unavailable, attempting re-initialization')
+    return init_db_pool()
+
+def get_db_connection():
+    if not ensure_db_pool():
+        raise RuntimeError('Database pool is not initialized')
+    return connection_pool.get_connection()
+
+@app.after_request
+def add_security_headers(response):
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'DENY'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
+    return response
+
+@app.route('/')
+def index():
+    return jsonify({
+        'message': 'Multi-Container Flask + MySQL App',
+        'status': 'running'
+    })
+
+@app.route('/health')
+def health():
+    if not ensure_db_pool():
+        return jsonify({'database': 'disconnected', 'status': 'unhealthy'}), 503
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        conn.ping(reconnect=True, attempts=3, delay=2)
+        cursor = conn.cursor()
+        cursor.execute('SELECT 1')
+        cursor.fetchone()
+        return jsonify({'database': 'connected', 'status': 'healthy'})
+    except Exception as e:
+        logger.error(f'Health check failed: {e}')
+        return jsonify({'database': 'disconnected', 'status': 'unhealthy'}), 503
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None:
+            conn.close()
+
+@app.route('/users')
+def users():
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        conn.ping(reconnect=True, attempts=3, delay=2)
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute('SELECT id, name, email FROM users')
+        results = cursor.fetchall()
+        return jsonify(results)
+    except Exception as e:
+        logger.error(f'Error fetching users: {e}')
+        return jsonify({'error': 'Internal server error'}), 500
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None:
+            conn.close()
+
+if __name__ == '__main__':
+    init_db_pool()
+    app.run(host='0.0.0.0', port=5000)
