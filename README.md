@@ -8,7 +8,11 @@ Two-tier containerized application deployed with Docker Compose:
 
 ```text
 multi-container/
+├── .env.example
 ├── docker-compose.yml
+├── secrets/
+│   ├── db_password.example
+│   └── db_root_password.example
 ├── web/
 │   ├── Dockerfile
 │   ├── app.py
@@ -42,20 +46,40 @@ multi-container/
   - Database seeded from `db/init.sql`
   - Persistent volume: `db-data`
 
-## Environment Variables
+## Configuration
 
+Non-sensitive values go in `.env` (copy from `.env.example`):
 - `DOCKERHUB_USERNAME` (required for build/push and deploy)
-- `DB_HOST=db`
-- `DB_USER=appuser`
-- `DB_PASSWORD=apppass`
-- `DB_NAME=appdb`
+- `DB_HOST` (default: `db`)
+- `DB_USER` (default: `appuser`)
+- `DB_NAME` (default: `appdb`)
+- `DB_PASSWORD_FILE_PATH` (default: `./secrets/db_password.txt`)
+- `DB_ROOT_PASSWORD_FILE_PATH` (default: `./secrets/db_root_password.txt`)
+
+Sensitive values go in local secret files (not committed):
+- `secrets/db_password.txt`
+- `secrets/db_root_password.txt`
+
+## Secret Setup (Required)
+
+```bash
+cp .env.example .env
+cp secrets/db_password.example secrets/db_password.txt
+cp secrets/db_root_password.example secrets/db_root_password.txt
+
+# Edit these files with real values
+# - .env
+# - secrets/db_password.txt
+# - secrets/db_root_password.txt
+
+chmod 600 secrets/*.txt
+```
 
 ## End-to-End Workflow
 
 ### 1) Build and push the web image
 
 ```bash
-export DOCKERHUB_USERNAME=your_dockerhub_username
 ./build-push.sh
 ```
 
@@ -72,8 +96,9 @@ Generated file:
 
 ```bash
 source ec2-details.txt
+scp -i multi-container-key.pem .env ec2-user@${PUBLIC_IP}:~/
 scp -i multi-container-key.pem docker-compose.yml ec2-user@${PUBLIC_IP}:~/
-scp -i multi-container-key.pem -r db ec2-user@${PUBLIC_IP}:~/
+scp -i multi-container-key.pem -r db secrets ec2-user@${PUBLIC_IP}:~/
 scp -i multi-container-key.pem deploy-ec2.sh ec2-user@${PUBLIC_IP}:~/
 ```
 
@@ -81,7 +106,7 @@ scp -i multi-container-key.pem deploy-ec2.sh ec2-user@${PUBLIC_IP}:~/
 
 ```bash
 ssh -i multi-container-key.pem ec2-user@${PUBLIC_IP}
-export DOCKERHUB_USERNAME=your_dockerhub_username
+chmod 600 ~/secrets/*.txt
 ./deploy-ec2.sh
 ```
 

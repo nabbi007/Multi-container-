@@ -11,20 +11,45 @@ app = Flask(__name__)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Connection pool for better performance
-db_config = {
-    'host': os.getenv('DB_HOST', 'db'),
-    'user': os.getenv('DB_USER', 'appuser'),
-    'password': os.getenv('DB_PASSWORD', 'apppass'),
-    'database': os.getenv('DB_NAME', 'appdb'),
-    'pool_name': 'mypool',
-    'pool_size': 5
-}
+def get_secret(secret_name, file_env_var, env_var):
+    secret_file = os.getenv(file_env_var)
+    if secret_file:
+        try:
+            with open(secret_file, 'r', encoding='utf-8') as handle:
+                secret_value = handle.read().strip()
+        except OSError as exc:
+            raise RuntimeError(
+                f'Unable to read {secret_name} from file {secret_file}: {exc}'
+            ) from exc
+        if secret_value:
+            return secret_value
+        raise RuntimeError(f'Secret file is empty for {secret_name}: {secret_file}')
+
+    secret_value = os.getenv(env_var)
+    if secret_value:
+        return secret_value
+
+    raise RuntimeError(
+        f'Missing {secret_name}. Set {file_env_var} or {env_var}.'
+    )
 
 connection_pool = None
  
 def init_db_pool():
     global connection_pool
+    try:
+        db_config = {
+            'host': os.getenv('DB_HOST', 'db'),
+            'user': os.getenv('DB_USER', 'appuser'),
+            'password': get_secret('database password', 'DB_PASSWORD_FILE', 'DB_PASSWORD'),
+            'database': os.getenv('DB_NAME', 'appdb'),
+            'pool_name': 'mypool',
+            'pool_size': 5
+        }
+    except RuntimeError as exc:
+        logger.error(f'Database configuration error: {exc}')
+        return False
+
     max_retries = 5
     for i in range(max_retries):
         try:

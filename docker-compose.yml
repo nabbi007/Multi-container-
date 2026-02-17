@@ -7,10 +7,10 @@ services:
     ports:
       - "5000:5000"
     environment:
-      - DB_HOST=db
-      - DB_USER=appuser
-      - DB_PASSWORD=apppass
-      - DB_NAME=appdb
+      - DB_HOST=${DB_HOST:-db}
+      - DB_USER=${DB_USER:-appuser}
+      - DB_NAME=${DB_NAME:-appdb}
+      - DB_PASSWORD_FILE=/run/secrets/db_password
       - FLASK_ENV=production
     depends_on:
       db:
@@ -29,21 +29,23 @@ services:
         limits:
           cpus: '0.5'
           memory: 512M
+    secrets:
+      - db_password
 
   db:
     image: mysql:8.0
     container_name: mysql-db
     environment:
-      - MYSQL_ROOT_PASSWORD=rootpass
-      - MYSQL_DATABASE=appdb
-      - MYSQL_USER=appuser
-      - MYSQL_PASSWORD=apppass
+      - MYSQL_ROOT_PASSWORD_FILE=/run/secrets/db_root_password
+      - MYSQL_DATABASE=${DB_NAME:-appdb}
+      - MYSQL_USER=${DB_USER:-appuser}
+      - MYSQL_PASSWORD_FILE=/run/secrets/db_password
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - db-data:/var/lib/mysql
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p\"$$(cat /run/secrets/db_root_password)\""]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -56,6 +58,9 @@ services:
           cpus: '0.5'
           memory: 512M
     command: --default-authentication-plugin=mysql_native_password
+    secrets:
+      - db_password
+      - db_root_password
 
 volumes:
   db-data:
@@ -63,3 +68,9 @@ volumes:
 networks:
   app-network:
     driver: bridge
+
+secrets:
+  db_password:
+    file: ${DB_PASSWORD_FILE_PATH:-./secrets/db_password.txt}
+  db_root_password:
+    file: ${DB_ROOT_PASSWORD_FILE_PATH:-./secrets/db_root_password.txt}

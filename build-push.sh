@@ -19,10 +19,18 @@ log_info() { echo "[INFO] $1"; }
 log_success() { echo "[SUCCESS] $1"; }
 log_error() { echo "[ERROR] $1" >&2; }
 
+# Load .env values if present
+if [ -f ".env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    source .env
+    set +a
+fi
+
 # Validate DockerHub username
 if [ -z "${DOCKERHUB_USERNAME:-}" ]; then
     log_error "DOCKERHUB_USERNAME environment variable not set"
-    echo "Usage: export DOCKERHUB_USERNAME=your_username"
+    echo "Set it in .env or export DOCKERHUB_USERNAME=your_username"
     exit 1
 fi
 
